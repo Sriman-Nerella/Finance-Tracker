@@ -26,6 +26,7 @@ import com.example.financetracker.domain.session.SyncController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -60,13 +61,20 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
 
     override val session: SessionRepository =
-        DefaultSessionRepository(sessionStore, supabase, /* GoogleSignInHelper(), */ db, sync)
+        DefaultSessionRepository(sessionStore, supabase, /* GoogleSignInHelper(), */ db, sync, UiPrefs.get(appContext))
 
     init {
-        SyncDeps.engine = SyncEngine(db, RemoteDataSource(supabase), sessionStore, afterPull = { recurring.postDue() })
+        val uiPrefs = UiPrefs.get(appContext)
+        SyncDeps.engine = SyncEngine(
+            db, RemoteDataSource(supabase), sessionStore,
+            afterPull = { recurring.postDue() },
+            settings = uiPrefs,
+        )
         appScope.launch {
             categories.seedDefaults()
             recurring.postDue()
         }
+        // Allowance or theme changed: back it up like an entry.
+        appScope.launch { uiPrefs.settingsDirty.filter { it }.collect { sync.requestSync() } }
     }
 }

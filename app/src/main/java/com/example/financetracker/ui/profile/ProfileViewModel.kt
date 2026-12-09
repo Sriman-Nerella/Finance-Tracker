@@ -34,12 +34,20 @@ data class ProfileUiState(
     val signingIn: Boolean = false,
     val signInError: String? = null,
     val message: String? = null,
+    /** Backing up before sign-out. */
+    val signingOut: Boolean = false,
+    /** Sign-out paused: these changes could not be backed up. */
+    val unsyncedSignOut: UnsyncedSignOut? = null,
 )
 
 private data class Transient(
     val signingIn: Boolean = false,
     val signInError: String? = null,
     val message: String? = null,
+    /** Backing up before sign-out. */
+    val signingOut: Boolean = false,
+    /** Sign-out paused: these changes could not be backed up. */
+    val unsyncedSignOut: UnsyncedSignOut? = null,
 )
 
 class ProfileViewModel(
@@ -83,6 +91,8 @@ class ProfileViewModel(
             signingIn = t.signingIn,
             signInError = t.signInError,
             message = t.message,
+            signingOut = t.signingOut,
+            unsyncedSignOut = t.unsyncedSignOut,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProfileUiState())
 
@@ -107,17 +117,35 @@ class ProfileViewModel(
 
     // fun signInWithGoogle(activity: Activity) { ... }  // parked with Google sign-in
 
-    fun signOut(wipeLocal: Boolean) {
+    /**
+     * Backs up first. Removing entries with changes that couldn't be backed up would lose them, so that
+     * case stops and asks ([ProfileUiState.unsyncedSignOut]); [force] signs out anyway.
+     */
+    fun signOut(wipeLocal: Boolean, force: Boolean = false) {
+        if (transient.value.signingOut) return
         viewModelScope.launch {
             try {
+                transient.update { it.copy(signingOut = true, unsyncedSignOut = null) }
+                if (!force && wipeLocal && state.value.session is SessionState.SignedIn) {
+                    val pending = session.backUpBeforeSignOut()
+                    if (pending > 0) {
+                        transient.update { it.copy(signingOut = false, unsyncedSignOut = UnsyncedSignOut(pending, wipeLocal)) }
+                        return@launch
+                    }
+                } else if (!force && state.value.session is SessionState.SignedIn) {
+                    session.backUpBeforeSignOut() // kept entries upload on the next sign-in anyway
+                }
                 session.signOut(wipeLocal)
+                transient.update { it.copy(signingOut = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                transient.update { it.copy(message = "Sign-out failed: ${e.message ?: "unknown error"}") }
+                transient.update { it.copy(signingOut = false, message = "Sign-out failed: ${e.message ?: "unknown error"}") }
             }
         }
     }
+
+    fun dismissUnsyncedSignOut() = transient.update { it.copy(unsyncedSignOut = null) }
 
     fun syncNow() = sync.syncNow()
 
@@ -125,3 +153,6 @@ class ProfileViewModel(
         viewModelScope.launch { prefs.setAllowance(value) }
     }
 }
+
+/** [count] local changes weren't backed up when the user chose to sign out and remove entries. */
+data class UnsyncedSignOut(val count: Int, val wipeLocal: Boolean)

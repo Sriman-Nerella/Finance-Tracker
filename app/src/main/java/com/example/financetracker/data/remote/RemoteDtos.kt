@@ -151,3 +151,11 @@ fun RecurringPull.toEntity(userId: String) = RecurringEntity(
     createdAt = createdAt.isoToMillis(), updatedAt = updatedAt.isoToMillis(),
     deletedAt = deletedAt?.isoToMillis(), dirty = false, ownerId = userId,
 )
+
+/** The synced settings columns of the user's profile row (pull and push). */
+@Serializable
+data class ProfileSettingsRow(
+    @SerialName("allowance_minor") val allowanceMinor: Long? = null,
+    @SerialName("theme_mode") val themeMode: String? = null,
+    @SerialName("settings_updated_at") val settingsUpdatedAt: Long? = null,
+)

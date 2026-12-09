@@ -6,6 +6,9 @@ import com.example.financetracker.data.db.RecurringEntity
 import com.example.financetracker.data.db.TransactionEntity
 import com.example.financetracker.data.prefs.SessionMode
 import com.example.financetracker.data.prefs.SessionStore
+import com.example.financetracker.data.prefs.ThemeMode
+import com.example.financetracker.data.prefs.UiPrefs
+import com.example.financetracker.data.remote.ProfileSettingsRow
 import com.example.financetracker.data.remote.RemoteDataSource
 import com.example.financetracker.data.remote.normalizeTimestamp
 import com.example.financetracker.data.remote.toEntity
@@ -33,6 +36,8 @@ class SyncEngine(
     private val clock: Clock = Clock.systemUTC(),
     /** Runs after a successful pull (adds recurring occurrences that are now due). */
     private val afterPull: suspend () -> Unit = {},
+    /** Allowance + theme, kept on the profile row. Null in tests. */
+    private val settings: UiPrefs? = null,
 ) {
     private val mutex = Mutex()
 
@@ -48,6 +53,7 @@ class SyncEngine(
             pull(userId, s.lastPulledCategoriesAt, s.lastPulledTransactionsAt)
             // Last, so a server without the recurring table yet still syncs categories and transactions.
             syncRecurring(userId, s.lastPulledRecurringAt)
+            syncSettings(userId)
             // Pulled entries may have occurrences that are due on this device.
             afterPull()
             store.recordSyncSuccess(clock.millis())
@@ -130,6 +136,39 @@ class SyncEngine(
 
     private fun maxCursor(stamps: List<String>): String =
         stamps.map { Instant.parse(it.normalizeTimestamp()) }.max().toString()
+
+    /**
+     * Allowance + theme on the profile row. Newest change wins; settings set before this feature existed
+     * (no timestamp) are uploaded when the account has none yet.
+     */
+    private suspend fun syncSettings(userId: String) {
+        val prefs = settings ?: return
+        val local = prefs.syncedSettings()
+        val remoteRow = remote.fetchSettings(userId) ?: return // no profile row (non-username account)
+        val remoteAt = remoteRow.settingsUpdatedAt
+        val localHasValues = local.allowanceMinor != null || local.themeMode != null
+        when {
+            remoteAt != null && remoteAt > local.updatedAt -> prefs.applyRemoteSettings(
+                allowanceMinor = remoteRow.allowanceMinor,
+                themeMode = remoteRow.themeMode?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } },
+                updatedAt = remoteAt,
+            )
+            local.dirty || (remoteAt == null && localHasValues) -> {
+                val at = local.updatedAt.takeIf { it > 0 } ?: clock.millis()
+                remote.updateSettings(userId, ProfileSettingsRow(local.allowanceMinor, local.themeMode?.name, at))
+                prefs.markSettingsClean(local.updatedAt)
+            }
+        }
+    }
+
+    /** Local changes not yet backed up: entries, custom categories, recurring entries and settings. */
+    suspend fun pendingChanges(): Int {
+        val cats = db.categoryDao().dirty().count { it.updatedAt > 0L }
+        val txs = db.transactionDao().dirty().size
+        val rec = db.recurringDao().dirty().size
+        val set = if (settings?.syncedSettings()?.dirty == true) 1 else 0
+        return cats + txs + rec + set
+    }
 
     private companion object {
         const val TAG = "SyncEngine"

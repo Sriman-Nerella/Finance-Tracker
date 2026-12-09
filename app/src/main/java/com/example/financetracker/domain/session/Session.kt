@@ -50,6 +50,9 @@ interface SessionRepository {
 
     /** Returns to the first-run screen (sign in / create account / guest). Keeps local data unless [wipeLocal]. */
     suspend fun signOut(wipeLocal: Boolean = false)
+
+    /** Backs up now and returns how many local changes are still not backed up (0 = safe to sign out). */
+    suspend fun backUpBeforeSignOut(): Int
 }
 
 interface SyncController {

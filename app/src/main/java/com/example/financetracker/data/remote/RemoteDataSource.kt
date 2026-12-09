@@ -3,6 +3,7 @@ package com.example.financetracker.data.remote
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 
@@ -21,6 +22,16 @@ class RemoteDataSource(private val supabase: SupabaseProvider) {
         auth.awaitInitialization()
         if (auth.sessionStatus.value is SessionStatus.RefreshFailure) auth.refreshCurrentSession()
         if (auth.currentAccessTokenOrNull() == null) throw SessionMissingException()
+    }
+
+    /** Settings stored on the profile row, or null when the user has no profile row. */
+    suspend fun fetchSettings(userId: String): ProfileSettingsRow? =
+        postgrest.from("profiles").select(Columns.list("allowance_minor", "theme_mode", "settings_updated_at")) {
+            filter { eq("id", userId) }
+        }.decodeSingleOrNull<ProfileSettingsRow>()
+
+    suspend fun updateSettings(userId: String, row: ProfileSettingsRow) {
+        postgrest.from("profiles").update(row) { filter { eq("id", userId) } }
     }
 
     suspend fun upsertTransactions(rows: List<TransactionRow>) {

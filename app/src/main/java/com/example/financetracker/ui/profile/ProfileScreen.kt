@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -257,6 +258,43 @@ fun ProfileScreen(container: AppContainer, modifier: Modifier = Modifier, onOpen
                         signOutOpen = false
                         vm.signOut(wipeLocal = false)
                     }) { Text("Keep on device") }
+                }
+            },
+        )
+    }
+    if (state.signingOut) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Signing out") },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Backing up your latest changes…")
+                }
+            },
+            confirmButton = {},
+        )
+    }
+    state.unsyncedSignOut?.let { pending ->
+        val what = if (pending.count == 1) "1 change hasn't" else "${pending.count} changes haven't"
+        AlertDialog(
+            onDismissRequest = vm::dismissUnsyncedSignOut,
+            title = { Text("Not backed up yet") },
+            text = {
+                Text(
+                    "$what been backed up, probably because you're offline. " +
+                        "If you remove entries now, they'll be lost. Connect to the internet and try again, " +
+                        "or keep your entries on this device.",
+                )
+            },
+            dismissButton = { TextButton(onClick = vm::dismissUnsyncedSignOut) { Text("Cancel") } },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { vm.signOut(wipeLocal = true, force = true) }) {
+                        Text("Remove anyway", color = c.danger)
+                    }
+                    TextButton(onClick = { vm.signOut(wipeLocal = false, force = true) }) { Text("Keep on device") }
                 }
             },
         )

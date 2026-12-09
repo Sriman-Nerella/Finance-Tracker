@@ -5,6 +5,8 @@ import com.example.financetracker.data.db.toSeedEntity
 import com.example.financetracker.domain.model.DefaultCategories
 import com.example.financetracker.data.prefs.SessionMode
 import com.example.financetracker.data.prefs.SessionStore
+import com.example.financetracker.data.prefs.UiPrefs
+import com.example.financetracker.data.sync.SyncDeps
 import com.example.financetracker.data.remote.SupabaseProvider
 import com.example.financetracker.domain.session.SessionRepository
 import com.example.financetracker.domain.session.SessionState
@@ -45,6 +47,7 @@ class DefaultSessionRepository(
     // private val google: GoogleSignInHelper,
     private val db: AppDatabase,
     private val sync: SyncController,
+    private val uiPrefs: UiPrefs,
 ) : SessionRepository {
 
     override val session: Flow<SessionState> = flow {
@@ -79,6 +82,12 @@ class DefaultSessionRepository(
     }
 
     override suspend fun continueAsGuest() = store.setGuest()
+
+    override suspend fun backUpBeforeSignOut(): Int {
+        val engine = SyncDeps.engine ?: return 0
+        engine.sync() // failure is fine here: what is left is counted below
+        return engine.pendingChanges()
+    }
 
     override suspend fun signInWithPassword(username: String, password: String): Result<SessionState.SignedIn> {
         if (!supabase.isConfigured) return Result.failure(IllegalStateException("Cloud backup isn't configured yet"))
@@ -165,6 +174,8 @@ class DefaultSessionRepository(
     private suspend fun wipeLocalData() {
         db.clearAllTables()
         db.categoryDao().insertIgnore(DefaultCategories.all.map { it.toSeedEntity() })
+        // The allowance belongs to the account; it comes back from the profile on the next sign-in.
+        uiPrefs.clearAccountSettings()
     }
 
     /** Persist the signed-in session, take ownership of guest rows, and kick off a sync. */
