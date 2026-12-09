@@ -380,7 +380,7 @@ private fun backupText(status: SyncStatus, now: Instant = Instant.now()): String
             else -> "Backed up ${ago.toDays()} days ago"
         }
     }
-    is SyncStatus.Failed -> "Backup failed: ${status.message}"
+    is SyncStatus.Failed -> "Backup failed. ${status.shortMessage}"
 }
 
 /** " (~1.2 GB)" or "" when the size is unknown. */

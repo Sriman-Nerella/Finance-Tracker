@@ -292,7 +292,7 @@ private fun syncText(status: SyncStatus, now: Instant = Instant.now()): String =
             else -> "Backed up ${ago.toDays()} days ago"
         }
     }
-    is SyncStatus.Failed -> "Backup failed: ${status.message}"
+    is SyncStatus.Failed -> "Backup failed. ${status.shortMessage}"
 }
 
 private fun Context.findActivity(): Activity? {

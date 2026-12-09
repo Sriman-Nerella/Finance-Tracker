@@ -10,6 +10,12 @@ import com.example.financetracker.data.remote.RemoteDataSource
 import com.example.financetracker.data.remote.normalizeTimestamp
 import com.example.financetracker.data.remote.toEntity
 import com.example.financetracker.data.remote.toRow
+import android.util.Log
+import com.example.financetracker.data.remote.SessionMissingException
+import io.github.jan.supabase.exceptions.HttpRequestException
+import io.github.jan.supabase.exceptions.RestException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +43,7 @@ class SyncEngine(
             if (s.mode != SessionMode.SIGNED_IN || userId == null) {
                 return Result.failure(IllegalStateException("Not signed in"))
             }
+            remote.ensureSession()
             push(userId)
             pull(userId, s.lastPulledCategoriesAt, s.lastPulledTransactionsAt)
             // Last, so a server without the recurring table yet still syncs categories and transactions.
@@ -48,9 +55,23 @@ class SyncEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            store.recordSyncFailure(e.message ?: e.javaClass.simpleName, clock.millis())
+            Log.w(TAG, "Sync failed", e)
+            store.recordSyncFailure(userMessage(e), clock.millis())
             Result.failure(e)
         }
+    }
+
+    /** One short sentence for the Backup row; the full error only goes to the log. */
+    private fun userMessage(e: Exception): String = when (e) {
+        is SessionMissingException -> "Your sign-in has expired. Sign out and sign in again to resume backup."
+        is HttpRequestException, is HttpRequestTimeoutException, is IOException ->
+            "No internet connection. Backup will retry automatically."
+        is RestException -> when (e.statusCode) {
+            401, 403 -> "Couldn't confirm your sign-in. Tap Back up now to try again."
+            in 500..599 -> "The backup server is having trouble. Backup will retry automatically."
+            else -> "Something went wrong. Backup will retry automatically."
+        }
+        else -> "Something went wrong. Backup will retry automatically."
     }
 
     private suspend fun push(userId: String) {
@@ -111,6 +132,7 @@ class SyncEngine(
         stamps.map { Instant.parse(it.normalizeTimestamp()) }.max().toString()
 
     private companion object {
+        const val TAG = "SyncEngine"
         const val BATCH = 200
     }
 }

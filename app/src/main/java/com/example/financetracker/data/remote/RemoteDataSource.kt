@@ -1,5 +1,7 @@
 package com.example.financetracker.data.remote
 
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -8,6 +10,18 @@ import io.github.jan.supabase.postgrest.query.Order
 class RemoteDataSource(private val supabase: SupabaseProvider) {
 
     private val postgrest get() = supabase.client.postgrest
+
+    /**
+     * Makes sure requests carry the user's token. On a cold start (e.g. a background sync) Auth is still
+     * loading the saved session, and anything sent before that goes out with only the anon key, which RLS
+     * rejects with "permission denied". A refresh that failed while offline is retried here too.
+     */
+    suspend fun ensureSession() {
+        val auth = supabase.client.auth
+        auth.awaitInitialization()
+        if (auth.sessionStatus.value is SessionStatus.RefreshFailure) auth.refreshCurrentSession()
+        if (auth.currentAccessTokenOrNull() == null) throw SessionMissingException()
+    }
 
     suspend fun upsertTransactions(rows: List<TransactionRow>) {
         if (rows.isEmpty()) return
@@ -81,3 +95,6 @@ class RemoteDataSource(private val supabase: SupabaseProvider) {
         const val RECURRING_TABLE = "recurring_transactions"
     }
 }
+
+/** Signed in locally, but Supabase has no usable session for this user. */
+class SessionMissingException : IllegalStateException("No Supabase session")

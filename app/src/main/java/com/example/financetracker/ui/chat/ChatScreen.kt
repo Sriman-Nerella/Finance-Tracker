@@ -70,7 +70,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -419,14 +423,16 @@ private fun Composer(
                 LocalAiSheet(localModel, localAiEnabled, onLocalAiChange)
             }
         }
+        // Fixed radius: half the one-line height, so one line is a pill and taller text keeps the same corners.
+        // + and Send stay beside the text, pinned to the bottom edge as it grows.
         Surface(
-            shape = CircleShape,
+            shape = RoundedCornerShape(26.dp),
             color = c.surface,
             border = BorderStroke(1.dp, c.line),
         ) {
             Row(
                 modifier = Modifier.padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
             ) {
                 IconButton(
                     onClick = { sheetOpen = !sheetOpen },
@@ -441,23 +447,11 @@ private fun Composer(
                         modifier = Modifier.rotate(rotation),
                     )
                 }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp, vertical = 9.dp),
-                ) {
-                    if (text.isEmpty()) {
-                        Text("Enter message", style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
-                    }
-                    BasicTextField(
-                        value = text,
-                        onValueChange = onTextChange,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
-                        cursorBrush = SolidColor(c.primary),
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                ComposerField(
+                    text = text,
+                    onTextChange = onTextChange,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 9.dp),
+                )
                 IconButton(
                     onClick = onSend,
                     enabled = canSend,
@@ -472,6 +466,52 @@ private fun Composer(
         }
     }
 }
+
+/** The message text. Grows up to [ComposerMaxHeight], then scrolls with a thin scrollbar on the right. */
+@Composable
+private fun ComposerField(
+    text: String,
+    onTextChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = FinanceTheme.colors
+    val scroll = rememberScrollState()
+    val thumbColor = c.inkMuted.copy(alpha = 0.5f)
+    Box(
+        modifier
+            .heightIn(max = ComposerMaxHeight)
+            .drawWithContent {
+                drawContent()
+                if (scroll.maxValue > 0) {
+                    val viewport = size.height
+                    val total = viewport + scroll.maxValue
+                    val thumbHeight = (viewport * viewport / total).coerceAtLeast(16.dp.toPx())
+                    val thumbTop = (viewport - thumbHeight) * scroll.value / scroll.maxValue
+                    val width = 3.dp.toPx()
+                    drawRoundRect(
+                        color = thumbColor,
+                        topLeft = Offset(size.width - width, thumbTop),
+                        size = Size(width, thumbHeight),
+                        cornerRadius = CornerRadius(width / 2),
+                    )
+                }
+            }
+            .verticalScroll(scroll),
+    ) {
+        if (text.isEmpty()) {
+            Text("Enter message", style = MaterialTheme.typography.bodyLarge, color = c.inkMuted)
+        }
+        BasicTextField(
+            value = text,
+            onValueChange = onTextChange,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
+            cursorBrush = SolidColor(c.primary),
+            modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+        )
+    }
+}
+
+private val ComposerMaxHeight = 120.dp
 
 @Composable
 private fun LocalAiSheet(localModel: LocalModel, enabled: Boolean, onChange: (Boolean) -> Unit) {

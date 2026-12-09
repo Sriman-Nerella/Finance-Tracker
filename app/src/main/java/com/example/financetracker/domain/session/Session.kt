@@ -16,7 +16,15 @@ sealed interface SyncStatus {
     data object Idle : SyncStatus
     data object Running : SyncStatus
     data class Done(val at: Instant) : SyncStatus
-    data class Failed(val message: String, val at: Instant) : SyncStatus
+    data class Failed(val message: String, val at: Instant) : SyncStatus {
+        /** [message], unless it's a raw server error saved by an older version: then a short generic line. */
+        val shortMessage: String
+            get() = if ('\n' in message || message.length > 120) {
+                "Something went wrong. Backup will retry automatically."
+            } else {
+                message
+            }
+    }
 }
 
 interface SessionRepository {
